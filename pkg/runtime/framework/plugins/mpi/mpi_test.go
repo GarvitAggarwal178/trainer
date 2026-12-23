@@ -773,7 +773,7 @@ trainJob-node-1-1.trainJob:4
 					Obj(),
 				utiltesting.MakeConfigMapWrapper(fmt.Sprintf("trainJob%s", constants.MPIHostfileConfigMapSuffix), metav1.NamespaceDefault).
 					WithData(map[string]string{
-						constants.MPIHostfileName: `trainJob-launcher-0-0.trainJob:2
+						constants.MPIHostfileName: `trainJob-launcher-0-0:2
 trainJob-node-1-0.trainJob:2
 `,
 					}).
@@ -2121,6 +2121,70 @@ func TestMPIImplementation(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if got := mpiImplementation(tc.impl); got != tc.want {
 				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestBuildHostFileConfigMap(t *testing.T) {
+	podSets := func(subdomain string, nodes int) []runtime.PodSet {
+		return []runtime.PodSet{
+			{
+				Name: constants.Launcher,
+				Endpoints: func(yield func(string) bool) {
+					yield("trainJob-launcher-0-0." + subdomain)
+				},
+			},
+			{
+				Name: constants.Node,
+				Endpoints: func(yield func(string) bool) {
+					for i := range nodes {
+						if !yield(fmt.Sprintf("trainJob-node-0-%d.%s", i, subdomain)) {
+							return
+						}
+					}
+				},
+			},
+		}
+	}
+	cases := map[string]struct {
+		impl              trainer.MPIImplementation
+		runLauncherAsNode bool
+		subdomain         string
+		want              string
+	}{
+		"MPICH with a custom subdomain keeps it on nodes only": {
+			impl:              trainer.MPIImplementationMPICH,
+			runLauncherAsNode: true,
+			subdomain:         "custom",
+			want:              "trainJob-launcher-0-0:2\ntrainJob-node-0-0.custom:2\ntrainJob-node-0-1.custom:2\n",
+		},
+		"MPICH with a separate launcher lists nodes only": {
+			impl:      trainer.MPIImplementationMPICH,
+			subdomain: "trainJob",
+			want:      "trainJob-node-0-0.trainJob:2\ntrainJob-node-0-1.trainJob:2\n",
+		},
+		"Intel MPI keeps the launcher endpoint": {
+			impl:              trainer.MPIImplementationIntel,
+			runLauncherAsNode: true,
+			subdomain:         "trainJob",
+			want:              "trainJob-launcher-0-0.trainJob:2\ntrainJob-node-0-0.trainJob:2\ntrainJob-node-0-1.trainJob:2\n",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			info := &runtime.Info{
+				RuntimePolicy: runtime.RuntimePolicy{
+					MLPolicySource: utiltesting.MakeMLPolicySourceWrapper().
+						MPIPolicy(ptr.To[int32](2), tc.impl, ptr.To("/root/.ssh"), ptr.To(tc.runLauncherAsNode)).
+						Obj(),
+				},
+				TemplateSpec: runtime.TemplateSpec{PodSets: podSets(tc.subdomain, 2)},
+			}
+			trainJob := utiltesting.MakeTrainJobWrapper(metav1.NamespaceDefault, "trainJob").UID("trainJob").Obj()
+			cm := (&MPI{}).buildHostFileConfigMap(info, trainJob)
+			if got := cm.Data[constants.MPIHostfileName]; got != tc.want {
+				t.Errorf("hostfile mismatch (-want +got):\n%s", gocmp.Diff(tc.want, got))
 			}
 		})
 	}

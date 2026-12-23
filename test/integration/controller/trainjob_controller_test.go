@@ -2244,7 +2244,7 @@ alpha-node-0-1.alpha:4
 					g.Expect(cm).Should(gomega.BeComparableTo(
 						testingutil.MakeConfigMapWrapper(cmKey.Name, cmKey.Namespace).
 							WithData(map[string]string{
-								constants.MPIHostfileName: `alpha-launcher-0-0.alpha:2
+								constants.MPIHostfileName: `alpha-launcher-0-0:2
 alpha-node-0-0.alpha:2
 `,
 							}).

@@ -26,6 +26,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"golang.org/x/crypto/ssh"
 	corev1 "k8s.io/api/core/v1"
@@ -384,8 +385,18 @@ func (m *MPI) buildHostFileConfigMap(info *runtime.Info, trainJob *trainer.Train
 			for e := range ps.Endpoints {
 				fmt.Fprintf(&hostFile, "%s slots=%d\n", e, slots)
 			}
-		case trainer.MPIImplementationIntel, trainer.MPIImplementationMPICH:
+		case trainer.MPIImplementationIntel:
 			for e := range ps.Endpoints {
+				fmt.Fprintf(&hostFile, "%s:%d\n", e, slots)
+			}
+		case trainer.MPIImplementationMPICH:
+			for e := range ps.Endpoints {
+				// Hydra launches local processes only for an entry equal to the host's own name, and the
+				// launcher runs no sshd. Its pod hostname is the endpoint's first label, set by the Job
+				// controller for Indexed Jobs, so list the launcher by that name.
+				if ps.Name == constants.Launcher {
+					e, _, _ = strings.Cut(e, ".")
+				}
 				fmt.Fprintf(&hostFile, "%s:%d\n", e, slots)
 			}
 		}
